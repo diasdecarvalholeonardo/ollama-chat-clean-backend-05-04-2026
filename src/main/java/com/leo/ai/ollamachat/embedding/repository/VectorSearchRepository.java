@@ -9,12 +9,15 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 @Repository
 public class VectorSearchRepository {
 
     @PersistenceContext
     private EntityManager entityManager;
-
+    private static final Logger log = LoggerFactory.getLogger(VectorSearchRepository.class);
     /**
      * Hybrid Search usando RRF (Reciprocal Rank Fusion)
      *
@@ -39,16 +42,16 @@ public class VectorSearchRepository {
         }
 
         String vector = toPgVector(embedding);
-
+        log.error("🔥 DEBUG EMBEDDING CLASS: {}", embedding.getClass());
         String sql = """
         WITH
         vector_results AS (
             SELECT
                 id,
                 ROW_NUMBER() OVER (
-                    ORDER BY embedding <-> CAST(:embedding AS vector)
+                    ORDER BY embedding <-> CAST(:embedding)::vector(768))
                 ) AS rank_vector
-            FROM agent_knowledge_base
+            FROM FROM document_chunks
             LIMIT 50
         ),
         text_results AS (
@@ -60,7 +63,7 @@ public class VectorSearchRepository {
                         ts_rank_cd(content_tsv, plainto_tsquery('english', :query))
                     DESC
                 ) AS rank_text
-            FROM agent_knowledge_base
+            FROM FROM document_chunks
             LIMIT 50
         ),
         fused AS (
@@ -68,19 +71,19 @@ public class VectorSearchRepository {
                 a.id,
                 (1.0 / (60 + COALESCE(v.rank_vector, 1000))) +
                 (1.0 / (60 + COALESCE(t.rank_text, 1000))) AS score
-            FROM agent_knowledge_base a
+            FROM FROM document_chunks
             LEFT JOIN vector_results v ON a.id = v.id
             LEFT JOIN text_results t ON a.id = t.id
             WHERE v.rank_vector IS NOT NULL
                OR t.rank_text IS NOT NULL
         )
         SELECT akb.*
-        FROM agent_knowledge_base akb
+        FROM FROM document_chunks
         JOIN fused f ON akb.id = f.id
         ORDER BY f.score DESC
         LIMIT :limit
         """;
-
+        log.error("🔥 VECTOR STRING: {}", vector.substring(0, 100));
         return entityManager
                 .createNativeQuery(sql, DocumentChunk.class)
                 .setParameter("embedding", vector)

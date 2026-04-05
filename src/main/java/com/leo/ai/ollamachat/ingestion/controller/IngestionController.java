@@ -51,7 +51,10 @@ public class IngestionController {
             @RequestBody IngestionTextRequest request
     ) {
 
-        quickIngestionService.ingestText(request.getContent());
+    	quickIngestionService.ingestText(
+    		    request.getContent(),
+    		    "manual-input"
+    		);
 
         return "OK";
     }

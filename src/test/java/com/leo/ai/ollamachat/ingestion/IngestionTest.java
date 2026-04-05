@@ -24,7 +24,7 @@ public class IngestionTest {
         """;
 
         for (int i = 0; i < 50; i++) {
-            ingestionService.ingestText(texto);
+            ingestionService.ingestText(texto, texto);
         }
 
         System.out.println("Ingestão finalizada!");

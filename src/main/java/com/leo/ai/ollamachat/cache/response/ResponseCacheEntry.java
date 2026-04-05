@@ -14,14 +14,20 @@ public class ResponseCacheEntry {
     @Column(columnDefinition = "TEXT")
     private String query;
 
-    // 🔥 CONTEXTO (já integrado ao seu modelo)
+    /**
+     * 🔥 CONTEXTO (mantido)
+     */
     @Column(columnDefinition = "TEXT")
     private String context;
 
     @Column(columnDefinition = "TEXT")
     private String response;
 
-    @Column(columnDefinition = "vector(768)")
+    /**
+     * 🔥 CRÍTICO:
+     * NÃO mapear embedding no JPA
+     */
+    @Transient
     private float[] embedding;
 
     private LocalDateTime createdAt = LocalDateTime.now();
@@ -44,7 +50,7 @@ public class ResponseCacheEntry {
     }
 
     // =========================
-    // 🔥 CONSTRUTOR COMPLETO (NOVO PADRÃO)
+    // 🔥 CONSTRUTOR COMPLETO
     // =========================
     public ResponseCacheEntry(String query, String context, String response, float[] embedding) {
         this.query = query;
@@ -55,7 +61,7 @@ public class ResponseCacheEntry {
     }
 
     // =========================
-    // 🔥 GETTERS COMPLETOS
+    // 🔥 GETTERS
     // =========================
 
     public Long getId() {
@@ -90,21 +96,28 @@ public class ResponseCacheEntry {
     // 🔥 SETTERS CONTROLADOS
     // =========================
 
+    public void setQuery(String query) {
+        this.query = query;
+    }
+
     public void setContext(String context) {
         this.context = context;
+    }
+
+    public void setResponse(String response) {
+        this.response = response;
+    }
+
+    public void setEmbedding(float[] embedding) {
+        this.embedding = embedding;
     }
 
     public void setExpiresAt(LocalDateTime expiresAt) {
         this.expiresAt = expiresAt;
     }
 
-    // 🔥 opcional: atualizar resposta (útil para reuso)
-    public void setResponse(String response) {
-        this.response = response;
-    }
-
     // =========================
-    // 🔥 UTILIDADES (NOVO)
+    // 🔥 UTILIDADES
     // =========================
 
     public boolean isExpired() {

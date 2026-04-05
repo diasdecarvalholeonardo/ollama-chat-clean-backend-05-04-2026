@@ -1,7 +1,7 @@
 package com.leo.ai.ollamachat.service.document;
 
 import com.leo.ai.ollamachat.domain.document.DocumentChunk;
-import com.leo.ai.ollamachat.domain.document.DocumentChunkRepository;
+import com.leo.ai.ollamachat.repository.DocumentChunkRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;

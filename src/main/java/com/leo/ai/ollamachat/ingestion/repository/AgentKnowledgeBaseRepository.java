@@ -14,11 +14,11 @@ public interface AgentKnowledgeBaseRepository
     @Query(value = """
         SELECT *
         FROM agent_knowledge_base
-        ORDER BY embedding <-> CAST(:embedding AS vector)
+        ORDER BY embedding <-> (:embedding)::vector(768)
         LIMIT :limit
         """, nativeQuery = true)
     List<AgentKnowledgeBase> findTopKSimilar(
-            @Param("embedding") float[] embedding,
+    		@Param("embedding") String embedding,
             @Param("limit") int limit
     );
 }

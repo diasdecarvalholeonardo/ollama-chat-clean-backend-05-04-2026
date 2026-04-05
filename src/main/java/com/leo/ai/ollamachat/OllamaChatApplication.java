@@ -15,13 +15,13 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableConfigurationProperties(OllamaProperties.class)
 @ConfigurationPropertiesScan
 
-// ✅ CORREÇÃO AQUI
-@EnableJpaRepositories(basePackages = "com.leo.ai.ollamachat")
+// 🔥 FIX CRÍTICO AQUI
+@EnableJpaRepositories(basePackages = "com.leo.ai.ollamachat.repository.jpa")
 
-// ✅ Entidades JPA
+// ✅ Mantém entidades funcionando
 @EntityScan(basePackages = "com.leo.ai.ollamachat")
 
-// ✅ Mongo continua separado (correto)
+// ✅ Mongo separado corretamente
 @EnableMongoRepositories(basePackages = {
         "com.leo.ai.ollamachat.memory.repository",
         "com.leo.ai.ollamachat.persistence.mongo"
@@ -32,5 +32,4 @@ public class OllamaChatApplication {
     public static void main(String[] args) {
         SpringApplication.run(OllamaChatApplication.class, args);
     }
-
 }

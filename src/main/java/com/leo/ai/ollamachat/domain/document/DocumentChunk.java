@@ -1,173 +1,174 @@
 package com.leo.ai.ollamachat.domain.document;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.*;
-import java.util.HashMap;
-import java.util.Map;
 
 @Entity
-@Table(name = "document_chunks")
+@Table(name = "document_chunk") // 🔥 alinhar com seu SQL real
 public class DocumentChunk {
-
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
-    private double retrievalScore;
-    private double rerankScore;
-    private double finalScore;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    @Column(name = "content", columnDefinition = "TEXT")
     private String content;
 
-    @Transient
-    private float[] embedding;
-
+    /**
+     * 🔥 FORMATO REAL NO BANCO (pgvector)
+     */
     @Column(name = "embedding", columnDefinition = "vector(768)")
-    @org.hibernate.annotations.JdbcTypeCode(java.sql.Types.OTHER)
-    private String embeddingVector;
+    private String embedding;
 
-    @Column(name = "source")
-    private String source;
-
-    // 🔴 PERSISTIDO NO BANCO (JSON STRING)
-    @Column(name = "metadata", columnDefinition = "TEXT")
-    private String metadata;
-
-    // 🔵 USADO EM RUNTIME (PIPELINE RAG)
+    /**
+     * 🔥 USO EM MEMÓRIA (NÃO PERSISTE)
+     */
     @Transient
-    private Map<String, Object> metadataMap;
-
-    @Column(name = "document_id")
-    private String documentId;
+    private float[] embeddingArray;
 
     @Column(name = "chunk_index")
     private Integer chunkIndex;
 
-    // =====================================================
-    // 🧠 🔥 NOVO — SCORE PARA RANKING (RAG PIPELINE)
-    // =====================================================
+    @Column(name = "document_id")
+    private String documentId;
+
+    @Column(name = "source")
+    private String source;
+
+    @Column(name = "metadata", columnDefinition = "TEXT")
+    private String metadata;
+
+    @Column(name = "retrieval_score")
+    private Double retrievalScore;
+
+    @Column(name = "rerank_score")
+    private Double rerankScore;
+
+    @Column(name = "final_score")
+    private Double finalScore;
+
     @Transient
-    private double score;
+    private Double score;
 
-    // ---------- GETTERS ----------
+    public DocumentChunk() {}
 
+    // =========================
+    // 🔥 ID
+    // =========================
     public Long getId() { return id; }
-
-    public String getContent() { return content; }
-
-    public float[] getEmbedding() { return embedding; }
-
-    public String getEmbeddingVector() { return embeddingVector; }
-
-    public String getSource() { return source; }
-
-    public String getMetadata() { return metadata; }
-
-    public String getDocumentId() { return documentId; }
-
-    public Integer getChunkIndex() { return chunkIndex; }
-
-    public double getScore() { return score; }
-
-    /**
-     * 🔥 NOVO GETTER (PIPELINE RAG)
-     */
-    public Map<String, Object> getMetadataMap() {
-
-        Map<String, Object> map = new HashMap<>();
-
-        if (this.metadata == null || this.metadata.isBlank()) {
-            return map;
-        }
-
-        String[] entries = this.metadata.split(";");
-
-        for (String entry : entries) {
-            String[] kv = entry.split("=");
-
-            if (kv.length == 2) {
-                try {
-                    map.put(kv[0], Double.parseDouble(kv[1]));
-                } catch (Exception e) {
-                    map.put(kv[0], kv[1]);
-                }
-            }
-        }
-
-        return map;
-    }
-
-    // ---------- SETTERS ----------
 
     public void setId(Long id) { this.id = id; }
 
-    public void setContent(String content) { this.content = content; }
-
-    public void setEmbedding(float[] embedding) {
-        this.embedding = embedding;
-        if (embedding != null) {
-            this.embeddingVector = convertToVector(embedding);
-        }
-    }
-
-    public void setEmbeddingVector(String embeddingVector) {
-        this.embeddingVector = embeddingVector;
-        if (embeddingVector != null) {
-            this.embedding = convertToFloatArray(embeddingVector);
-        }
-    }
-
-    public void setSource(String source) { this.source = source; }
-
-    public void setMetadata(String metadata) {
-        this.metadata = metadata;
-        this.metadataMap = null; // força reload
-    }
-
-    public void setDocumentId(String documentId) { this.documentId = documentId; }
-
-    public void setChunkIndex(Integer chunkIndex) { this.chunkIndex = chunkIndex; }
-
-    public void setScore(double score) { this.score = score; }
+    // =========================
+    // 🔥 EMBEDDING (CORE)
+    // =========================
 
     /**
-     * 🔥 NOVO SETTER (PIPELINE RAG)
+     * 🔥 Entrada principal (pipeline → banco)
      */
-    public void setMetadataMap(Map<String, Object> metadataMap) {
-        this.metadataMap = metadataMap;
+    public void setEmbedding(float[] embeddingArray) {
+        this.embeddingArray = embeddingArray;
 
-        try {
-            this.metadata = OBJECT_MAPPER.writeValueAsString(metadataMap);
-        } catch (Exception e) {
-            this.metadata = "{}";
+        if (embeddingArray != null) {
+            this.embedding = toPgVector(embeddingArray);
         }
     }
 
-    // ---------- UTIL ----------
+    /**
+     * 🔥 Quando vem do banco
+     */
+    public void setEmbedding(String embedding) {
+        this.embedding = embedding;
+    }
 
-    private String convertToVector(float[] embedding) {
-        StringBuilder sb = new StringBuilder("[");
+    /**
+     * 🔥 Para persistência
+     */
+    public String getEmbedding() {
+        return embedding;
+    }
+
+    /**
+     * 🔥 Para uso no pipeline (ML / similarity)
+     */
+    public float[] getEmbeddingArray() {
+        return embeddingArray;
+    }
+
+    /**
+     * 🔥 HELPER CENTRAL (pgvector format)
+     */
+    public static String toPgVector(float[] embedding) {
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("[");
+
         for (int i = 0; i < embedding.length; i++) {
             sb.append(embedding[i]);
-            if (i < embedding.length - 1) sb.append(",");
+
+            if (i < embedding.length - 1) {
+                sb.append(",");
+            }
         }
+
         sb.append("]");
         return sb.toString();
     }
 
-    private float[] convertToFloatArray(String vector) {
-        vector = vector.replace("[", "").replace("]", "");
-        String[] parts = vector.split(",");
+    // =========================
+    // 🔥 SCORE (RAG)
+    // =========================
+    public double getScore() {
 
-        float[] result = new float[parts.length];
+        if (score != null) return score;
+        if (finalScore != null) return finalScore;
+        if (rerankScore != null) return rerankScore;
+        if (retrievalScore != null) return retrievalScore;
 
-        for (int i = 0; i < parts.length; i++) {
-            result[i] = Float.parseFloat(parts[i].trim());
-        }
+        return 0.0;
+    }
 
-        return result;
+    public void setScore(double score) {
+        this.score = score;
+        this.finalScore = score;
+    }
+
+    // =========================
+    // 🔹 GETTERS / SETTERS
+    // =========================
+
+    public String getContent() { return content; }
+    public void setContent(String content) { this.content = content; }
+
+    public Integer getChunkIndex() { return chunkIndex; }
+    public void setChunkIndex(Integer chunkIndex) { this.chunkIndex = chunkIndex; }
+
+    public String getDocumentId() { return documentId; }
+    public void setDocumentId(String documentId) { this.documentId = documentId; }
+
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
+
+    public String getMetadata() { return metadata; }
+    public void setMetadata(String metadata) { this.metadata = metadata; }
+
+    public Double getRetrievalScore() { return retrievalScore; }
+    public void setRetrievalScore(Double retrievalScore) { this.retrievalScore = retrievalScore; }
+
+    public Double getRerankScore() { return rerankScore; }
+    public void setRerankScore(Double rerankScore) { this.rerankScore = rerankScore; }
+
+    public Double getFinalScore() { return finalScore; }
+    public void setFinalScore(Double finalScore) { this.finalScore = finalScore; }
+
+    // =========================
+    // 🔥 DEBUG
+    // =========================
+    @Override
+    public String toString() {
+        return "DocumentChunk{" +
+                "id=" + id +
+                ", score=" + getScore() +
+                ", source='" + source + '\'' +
+                '}';
     }
 }

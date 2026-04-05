@@ -15,7 +15,7 @@ public interface SemanticCacheRepository extends JpaRepository<SemanticCacheEntr
     @Query(value = """
         SELECT *
         FROM semantic_cache
-        ORDER BY embedding <-> CAST(:embedding AS vector)
+        ORDER BY embedding <-> (:embedding)::vector(768)
         LIMIT 1
         """, nativeQuery = true)
     List<SemanticCacheEntry> findTop1Similar(
@@ -28,7 +28,7 @@ public interface SemanticCacheRepository extends JpaRepository<SemanticCacheEntr
     @Query(value = """
         SELECT *
         FROM semantic_cache
-        ORDER BY embedding <-> CAST(:embedding AS vector)
+        ORDER BY embedding <-> (:embedding)::vector(768)
         LIMIT :limit
         """, nativeQuery = true)
     List<SemanticCacheEntry> findTopKNearest(

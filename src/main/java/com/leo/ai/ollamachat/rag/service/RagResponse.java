@@ -1,5 +1,6 @@
 package com.leo.ai.ollamachat.rag.service;
 
+import com.leo.ai.ollamachat.rag.dto.SourceInfo;
 import com.leo.ai.ollamachat.rag.metrics.RagMetrics;
 import org.springframework.ai.document.Document;
 
@@ -11,19 +12,17 @@ import java.util.List;
  * - endpoints REST
  * - debug
  * - observabilidade
+ * - produto (confidence + sources)
  */
 public class RagResponse {
 
-    // =========================
-    // CORE
-    // =========================
     private String answer;
-
-    // 🔥 Mantido (seu código)
-    private List<Document> sources;
-
-    // 🔥 Métricas avançadas
+    private List<Document> documents;
     private RagMetrics metrics;
+
+    // 🔥 NOVO (produto)
+    private double confidence;
+    private List<SourceInfo> sources;
 
     // =========================
     // CONSTRUTORES
@@ -32,14 +31,28 @@ public class RagResponse {
     // Necessário para Jackson
     public RagResponse() {}
 
-    // 🔥 Construtor completo (compatível com seu código atual)
-    public RagResponse(String answer, List<Document> sources, RagMetrics metrics) {
+    // ✅ Construtor original (compatibilidade)
+    public RagResponse(String answer, List<Document> documents, RagMetrics metrics) {
         this.answer = answer;
-        this.sources = sources;
+        this.documents = documents;
         this.metrics = metrics;
     }
 
-    // 🔥 Construtor simplificado (minha proposta, útil em fallback/casos rápidos)
+    // 🔥 NOVO (resposta profissional)
+    public RagResponse(String answer,
+                       List<Document> documents,
+                       RagMetrics metrics,
+                       double confidence,
+                       List<SourceInfo> sources) {
+
+        this.answer = answer;
+        this.documents = documents;
+        this.metrics = metrics;
+        this.confidence = confidence;
+        this.sources = sources;
+    }
+
+    // 🔥 Simplificado (fallback)
     public RagResponse(String answer, RagMetrics metrics) {
         this.answer = answer;
         this.metrics = metrics;
@@ -48,31 +61,49 @@ public class RagResponse {
     // =========================
     // GETTERS
     // =========================
+
     public String getAnswer() {
         return answer;
     }
 
-    public List<Document> getSources() {
-        return sources;
+    public List<Document> getDocuments() {
+        return documents;
     }
 
     public RagMetrics getMetrics() {
         return metrics;
     }
 
+    public double getConfidence() {
+        return confidence;
+    }
+
+    public List<SourceInfo> getSources() {
+        return sources;
+    }
+
     // =========================
     // SETTERS
     // =========================
+
     public void setAnswer(String answer) {
         this.answer = answer;
     }
 
-    public void setSources(List<Document> sources) {
-        this.sources = sources;
+    public void setDocuments(List<Document> documents) {
+        this.documents = documents;
     }
 
     public void setMetrics(RagMetrics metrics) {
         this.metrics = metrics;
+    }
+
+    public void setConfidence(double confidence) {
+        this.confidence = confidence;
+    }
+
+    public void setSources(List<SourceInfo> sources) {
+        this.sources = sources;
     }
 
     // =========================
@@ -80,14 +111,14 @@ public class RagResponse {
     // =========================
 
     /**
-     * Verifica se há fontes no contexto
+     * Verifica se há fontes estruturadas
      */
     public boolean hasSources() {
         return sources != null && !sources.isEmpty();
     }
 
     /**
-     * Quantidade de fontes usadas
+     * Quantidade de fontes
      */
     public int getSourceCount() {
         return sources != null ? sources.size() : 0;
@@ -101,36 +132,40 @@ public class RagResponse {
     }
 
     /**
-     * 🔥 Novo: resposta veio do contexto RAG ou fallback?
+     * 🔥 Resposta veio do RAG
      */
     public boolean isFromRag() {
         return hasSources();
     }
 
     /**
-     * 🔥 Novo: resposta rápida (baseado em métricas)
+     * 🔥 Resposta rápida
      */
     public boolean isFast() {
         return metrics != null && metrics.isFastResponse();
     }
 
     /**
-     * 🔥 Novo: resposta confiável (heurística simples)
+     * 🔥 Resposta confiável
      */
     public boolean isReliable() {
         return hasSources() &&
                metrics != null &&
-               metrics.isGoodRetrieval();
+               metrics.isGoodRetrieval() &&
+               confidence > 0.7;
     }
 
     // =========================
     // DEBUG / LOG
     // =========================
+
     @Override
     public String toString() {
         return "RagResponse{" +
                 "answerLength=" + (answer != null ? answer.length() : 0) +
-                ", sourcesCount=" + getSourceCount() +
+                ", documents=" + (documents != null ? documents.size() : 0) +
+                ", sources=" + getSourceCount() +
+                ", confidence=" + confidence +
                 ", hasMetrics=" + hasMetrics() +
                 ", metrics=" + metrics +
                 '}';

@@ -1,101 +1,178 @@
 package com.leo.ai.ollamachat.ingestion.service;
 
-import com.leo.ai.ollamachat.domain.document.DocumentChunk;
-import com.leo.ai.ollamachat.rag.repository.VectorRepository;
-import com.leo.ai.ollamachat.service.document.DocumentChunkService;
-import com.leo.ai.ollamachat.vector.service.VectorStoreService;
+import com.leo.ai.ollamachat.domain.rag.RagDocument;
+import com.leo.ai.ollamachat.embedding.service.EmbeddingService;
+import com.leo.ai.ollamachat.repository.jpa.rag.RagRepository;
 
-import org.springframework.ai.embedding.EmbeddingModel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
+import java.nio.file.Path;
+import java.util.Set;
 import java.util.List;
-import java.util.UUID;
+import java.util.ArrayList;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class IngestionService {
 
-    // 🟢 PIPELINE ORIGINAL (mantido)
-    private final DocumentChunkService chunkService;
-    private final VectorStoreService vectorStoreService;
+    private static final Logger log = LoggerFactory.getLogger(IngestionService.class);
 
-    // 🔵 NOVO (RAG direto com pgvector)
-    private final EmbeddingModel embeddingModel;
-    private final VectorRepository repository;
+    private final Set<String> processingFiles = ConcurrentHashMap.newKeySet();
 
-    public IngestionService(
-            DocumentChunkService chunkService,
-            VectorStoreService vectorStoreService,
-            EmbeddingModel embeddingModel,
-            VectorRepository repository
-    ) {
-        this.chunkService = chunkService;
-        this.vectorStoreService = vectorStoreService;
-        this.embeddingModel = embeddingModel;
-        this.repository = repository;
+    private final RagRepository ragRepository;
+    private final EmbeddingService embeddingService;
+
+    public IngestionService(RagRepository ragRepository,
+                            EmbeddingService embeddingService) {
+        this.ragRepository = ragRepository;
+        this.embeddingService = embeddingService;
     }
 
     /**
-     * 🟢 MÉTODO ORIGINAL (mantido)
+     * 📄 Ingestão assíncrona de PDF (pipeline real)
      */
-    public void ingest(String text) {
+    @Async
+    public void ingestPdfAsync(String filePath) {
 
-        var chunks = chunkService.chunkAndSave(text);
+        String fileName = Path.of(filePath).getFileName().toString();
+        processingFiles.add(fileName);
 
-        chunks.forEach(chunk ->
-                vectorStoreService.save(chunk.getContent())
-        );
-    }
+        long start = System.currentTimeMillis();
 
-    /**
-     * 🔵 INGESTÃO MELHORADA (pgvector direto)
-     */
-    public void ingestText(String text) {
+        try {
+            log.info("📄 INÍCIO ingestão PDF: {}", fileName);
 
-        List<String> chunks = chunk(text);
+            // 🔥 TODO: substituir por extração real de PDF (PDFBox, etc)
+            String fakeContent = "Conteúdo extraído do PDF " + fileName;
 
-        String documentId = UUID.randomUUID().toString();
-        int index = 0;
+            List<String> chunks = chunkText(fakeContent);
 
-        for (String chunk : chunks) {
+            int index = 0;
 
-            float[] embedding = embeddingModel.embed(chunk);
+            for (String chunk : chunks) {
+                index++;
 
-            DocumentChunk doc = new DocumentChunk();
-            doc.setContent(chunk);
+                log.info("🧩 {} CHUNK {} | tamanho={}", fileName, index, chunk.length());
 
-            // 🔥 IMPORTANTE: conversão para pgvector
-            doc.setEmbedding(embedding);
+                saveChunk(chunk, fileName, index);
+            }
 
-            doc.setChunkIndex(index++);
-            doc.setSource("TEXT");
-            doc.setDocumentId(documentId);
+            long end = System.currentTimeMillis();
 
-            repository.save(doc);
+            log.info("🏁 FIM ingestão PDF: {} | tempo={} ms", fileName, (end - start));
+
+        } catch (Exception e) {
+            log.error("❌ Erro na ingestão de PDF {}", fileName, e);
+        } finally {
+            processingFiles.remove(fileName);
         }
     }
 
     /**
-     * 🔥 Chunking MELHORADO (com overlap)
+     * 🔎 Status de processamento
      */
-    private List<String> chunk(String text) {
+    public boolean isProcessing(String fileName) {
+        return processingFiles.contains(fileName);
+    }
+
+    /**
+     * 🧠 Ingestão de TEXTO (RAG rápido)
+     */
+    public void ingestText(String content, String source) {
+
+        processingFiles.add(source);
+
+        long start = System.currentTimeMillis();
+
+        try {
+            log.info("🧠 INÍCIO ingestão TEXTO: {}", source);
+
+            List<String> chunks = chunkText(content);
+
+            int index = 0;
+
+            for (String chunk : chunks) {
+                index++;
+
+                log.info("🧩 {} CHUNK {} | tamanho={}", source, index, chunk.length());
+
+                saveChunk(chunk, source, index);
+            }
+
+            long end = System.currentTimeMillis();
+
+            log.info("🏁 FIM ingestão TEXTO: {} | tempo={} ms", source, (end - start));
+
+        } catch (Exception e) {
+            log.error("❌ Erro ingestão texto {}", source, e);
+        } finally {
+            processingFiles.remove(source);
+        }
+    }
+
+    /**
+     * ✂️ Chunking simples (base do RAG)
+     */
+    private List<String> chunkText(String text) {
 
         int chunkSize = 500;
-        int overlap = 100;
-
         List<String> chunks = new ArrayList<>();
 
-        for (int i = 0; i < text.length(); i += (chunkSize - overlap)) {
-
-            int end = Math.min(i + chunkSize, text.length());
-            String piece = text.substring(i, end).trim();
-
-            if (!piece.isEmpty()) {
-                chunks.add(piece);
-            }
+        for (int i = 0; i < text.length(); i += chunkSize) {
+            chunks.add(text.substring(i, Math.min(text.length(), i + chunkSize)));
         }
 
         return chunks;
     }
 
+    /**
+     * 💾 SALVAMENTO REAL DO RAG (CORE DO SISTEMA)
+     */
+    private void saveChunk(String chunk, String source, int index) {
+
+        long start = System.currentTimeMillis();
+
+        try {
+            // 1️⃣ gerar embedding
+            float[] embedding = embeddingService.generateEmbedding(chunk);
+
+            // 2️⃣ converter para pgvector
+            String embeddingStr = toPgVector(embedding);
+
+            // 3️⃣ persistir com CAST (FORMA CORRETA)
+            ragRepository.insertChunk(
+                    chunk,
+                    source,
+                    index,
+                    embeddingStr
+            );
+
+            long end = System.currentTimeMillis();
+
+            log.info("💾 Chunk salvo | source={} | index={} | tempo={} ms",
+                    source, index, (end - start));
+
+        } catch (Exception e) {
+            log.error("❌ Erro ao salvar chunk {}", index, e);
+        }
+    }
+    
+    private String toPgVector(float[] embedding) {
+
+        StringBuilder sb = new StringBuilder("[");
+        
+        for (int i = 0; i < embedding.length; i++) {
+            sb.append(embedding[i]);
+            if (i < embedding.length - 1) {
+                sb.append(",");
+            }
+        }
+
+        sb.append("]");
+        return sb.toString();
+    }
+    
 }

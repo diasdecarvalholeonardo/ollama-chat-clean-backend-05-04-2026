@@ -2,25 +2,19 @@ package com.leo.ai.ollamachat.chat.service;
 
 import com.leo.ai.ollamachat.chat.dto.ChatRequest;
 import com.leo.ai.ollamachat.domain.document.DocumentChunk;
-import com.leo.ai.ollamachat.persistence.mongo.chat.ChatMessageDocument;
-import com.leo.ai.ollamachat.rag.service.*;
-import com.leo.ai.ollamachat.retrieval.service.HybridRetrievalService;
-import com.leo.ai.ollamachat.service.chat.ChatHistoryService.ChatHistoryService;
-
-import com.leo.ai.ollamachat.cache.response.ContextFusionService;
+import com.leo.ai.ollamachat.memory.vector.service.VectorMemoryService;
 import com.leo.ai.ollamachat.cache.response.ResponseCacheService;
-import com.leo.ai.ollamachat.embedding.cache.SemanticCacheService;
-import com.leo.ai.ollamachat.embedding.service.EmbeddingService;
-
+import com.leo.ai.ollamachat.cache.response.ContextFusionService;
+import com.leo.ai.ollamachat.embedding.service.EmbeddingServiceInterface;
+import com.leo.ai.ollamachat.retrieval.service.HybridRetrievalService;
+import com.leo.ai.ollamachat.rag.service.*;
+import com.leo.ai.ollamachat.service.chat.ChatHistoryService.ChatHistoryService;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.document.Document;
 import org.springframework.stereotype.Service;
 
-import java.time.Instant;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 public class ChatService {
@@ -34,10 +28,11 @@ public class ChatService {
     private final ChatModel chatModel;
     private final QueryExpansionService queryExpansionService;
 
-    // 🔥 CACHE LAYERS
+    private final VectorSearchService vectorSearchService;
+
     private final ResponseCacheService responseCacheService;
-    private final SemanticCacheService semanticCacheService;
-    private final EmbeddingService embeddingService;
+    private final EmbeddingServiceInterface embeddingService;
+    private final VectorMemoryService vectorMemoryService;
     private final ContextFusionService contextFusionService;
 
     public ChatService(
@@ -50,9 +45,10 @@ public class ChatService {
             ChatModel chatModel,
             QueryExpansionService queryExpansionService,
             ResponseCacheService responseCacheService,
-            EmbeddingService embeddingService,
-            SemanticCacheService semanticCacheService,   // 🔥 CORRIGIDO
-            ContextFusionService contextFusionService    // 🔥 CORRIGIDO
+            EmbeddingServiceInterface embeddingService,
+            VectorMemoryService vectorMemoryService,
+            ContextFusionService contextFusionService,
+            VectorSearchService vectorSearchService
     ) {
         this.rewriteService = rewriteService;
         this.hybridSearchService = hybridSearchService;
@@ -64,95 +60,185 @@ public class ChatService {
         this.queryExpansionService = queryExpansionService;
         this.responseCacheService = responseCacheService;
         this.embeddingService = embeddingService;
-        this.semanticCacheService = semanticCacheService;
+        this.vectorMemoryService = vectorMemoryService;
         this.contextFusionService = contextFusionService;
+        this.vectorSearchService = vectorSearchService;
     }
 
-    public ChatMessageDocument chat(ChatRequest request) {
+    public String chat(ChatRequest request) {
 
         String userQuery = request.getMessage();
 
+        // =====================================================
+        // 🔹 CONTEXTO DE MEMÓRIA
+        // =====================================================
         String memoryContext = historyService.buildContext(
                 request.getSessionId(), 10
         );
 
-        String fusedInput =
-                contextFusionService.fuse(userQuery, memoryContext);
+        String fusedInput = contextFusionService.fuse(userQuery, memoryContext);
 
-        float[] embedding =
-                embeddingService.embed(fusedInput);
+        // =====================================================
+        // 🔹 EMBEDDING
+        // =====================================================
+        float[] embedding = embeddingService.embed(fusedInput);
 
-        // 🔥 RESPONSE CACHE
-        Optional<String> responseHit =
-                responseCacheService.findSimilar(embedding);
-
+        // =====================================================
+        // 🔹 RESPONSE CACHE
+        // =====================================================
+        Optional<String> responseHit = responseCacheService.findSimilar(embedding);
         if (responseHit.isPresent()) {
-            return save(request, responseHit.get());
+            return saveResponse(request, responseHit.get());
         }
 
-        // 🔥 SEMANTIC CACHE (RETORNA EMBEDDING!)
-        Optional<float[]> semanticHit =
-                semanticCacheService.findSimilar(embedding);
-
-        if (semanticHit.isPresent()) {
-
-            // 🔥 BUSCA RESPOSTA USANDO EMBEDDING ENCONTRADO
-            Optional<String> semanticResponse =
-                    responseCacheService.findSimilar(semanticHit.get());
-
-            if (semanticResponse.isPresent()) {
-                return save(request, semanticResponse.get());
-            }
+        // =====================================================
+        // 🔹 VECTOR MEMORY
+        // =====================================================
+        String relevantMemory = vectorMemoryService.retrieveRelevantMemory(userQuery);
+        if (!relevantMemory.isBlank()) {
+            fusedInput += "\n" + relevantMemory;
         }
 
-        // 🔁 RAG NORMAL
+        // =====================================================
+        // 🔥 RAG PIPELINE
+        // =====================================================
         String rewrittenQuery = rewriteService.rewrite(userQuery);
+        String expandedQuery = queryExpansionService.expand(rewrittenQuery, memoryContext);
 
-        String expandedQuery =
-                queryExpansionService.expand(rewrittenQuery, memoryContext);
-
-        List<DocumentChunk> documents =
+        List<DocumentChunk> hybridDocs =
                 hybridSearchService.search(expandedQuery, 10);
 
+        // =====================================================
+        // 🔥 VECTOR SEARCH (pgvector)
+        // =====================================================
+        List<DocumentChunk> vectorDocs =
+                vectorSearchService.search(expandedQuery, 5)
+                        .stream()
+                        .filter(c -> c.getScore() >= 0.5)
+                        .toList();
+
+        // =====================================================
+        // 🔥 FUSÃO HÍBRIDA
+        // =====================================================
+        List<DocumentChunk> mergedDocs = new ArrayList<>();
+        mergedDocs.addAll(hybridDocs);
+        mergedDocs.addAll(vectorDocs);
+
+        mergedDocs = mergedDocs.stream()
+                .collect(Collectors.toMap(
+                        DocumentChunk::getContent,
+                        c -> c,
+                        (a, b) -> a
+                ))
+                .values()
+                .stream()
+                .toList();
+
+        if (mergedDocs.isEmpty()) {
+            mergedDocs = hybridDocs;
+        }
+
+        // =====================================================
+        // 🔥 RERANK + FUSION
+        // =====================================================
         List<DocumentChunk> rerankedDocs =
-                rerankService.rerank(rewrittenQuery, documents);
+                rerankService.rerank(rewrittenQuery, mergedDocs);
 
         List<DocumentChunk> fusedDocs =
                 scoreFusionService.fuse(rerankedDocs, rewrittenQuery);
 
-        String ragContext =
-                compressionService.compressDocuments(
-                        rewrittenQuery,
-                        fusedDocs.stream()
-                                .map(c -> new Document(c.getContent()))
-                                .toList()
-                );
-
-        if (ragContext == null || ragContext.isBlank()) {
-            ragContext = "NO_RELEVANT_CONTEXT";
-        }
-
-        String promptText = "..."; // mantém o seu
-
-        String answer = chatModel.call(new Prompt(promptText))
-                .getResult().getOutput().getContent();
-
-        // 🔥 SAVE (ASSINATURA ANTIGA)
-        responseCacheService.save(
-                userQuery,
-                answer,
-                embedding
+        // =====================================================
+        // 🔥 COMPRESSÃO DE CONTEXTO
+        // =====================================================
+        String ragContext = compressionService.compressDocuments(
+                rewrittenQuery,
+                fusedDocs.stream()
+                        .map(c -> new org.springframework.ai.document.Document(c.getContent()))
+                        .collect(Collectors.toList())
         );
 
-        return save(request, answer);
+        if (ragContext == null || ragContext.isBlank()) {
+
+            ragContext = fusedDocs.stream()
+                    .limit(3)
+                    .map(DocumentChunk::getContent)
+                    .collect(Collectors.joining("\n---\n"));
+
+            if (ragContext.isBlank()) {
+                ragContext = "NO_RELEVANT_CONTEXT";
+            }
+        }
+
+        // =====================================================
+        // 🔥 PROMPT FINAL
+        // =====================================================
+        String promptText;
+
+        if ("NO_RELEVANT_CONTEXT".equals(ragContext)) {
+
+            promptText = """
+            Responda da melhor forma possível com base no seu conhecimento.
+
+            PERGUNTA:
+            %s
+            """.formatted(fusedInput);
+
+        } else {
+
+            promptText = """
+            Você é um assistente inteligente.
+
+            Use o contexto abaixo para responder com precisão.
+            Se não houver informação suficiente, diga que não sabe.
+
+            CONTEXTO:
+            %s
+
+            PERGUNTA:
+            %s
+            """.formatted(ragContext, fusedInput);
+        }
+
+        // =====================================================
+        // 🔥 CHAMADA DO MODELO
+        // =====================================================
+        String answer = chatModel.call(new Prompt(promptText))
+                .getResult()
+                .getOutput()
+                .getContent();
+
+        // =====================================================
+        // 🔹 CACHE + MEMORY
+        // =====================================================
+        responseCacheService.save(userQuery, fusedInput, answer, embedding);
+        vectorMemoryService.storeMemory(userQuery, answer);
+
+        // =====================================================
+        // 🔥 SINALIZAÇÃO DE RESPOSTA (NOVO)
+        // =====================================================
+        boolean usedRag = !"NO_RELEVANT_CONTEXT".equals(ragContext);
+
+        String finalAnswer;
+
+        if (usedRag) {
+            finalAnswer = "📄 Resposta baseada em documentos:\n\n" + answer;
+        } else {
+            finalAnswer = "🧠 Resposta geral (sem contexto específico):\n\n" + answer;
+        }
+
+        return saveResponse(request, finalAnswer);
     }
 
-    private ChatMessageDocument save(ChatRequest request, String answer) {
-        ChatMessageDocument doc = new ChatMessageDocument();
+    private String saveResponse(ChatRequest request, String answer) {
+
+        var doc = new com.leo.ai.ollamachat.persistence.mongo.chat.ChatMessageDocument();
         doc.setSessionId(request.getSessionId());
         doc.setPrompt(request.getMessage());
         doc.setResponse(answer);
-        doc.setCreatedAt(Instant.now());
-        return historyService.save(doc);
+        doc.setCreatedAt(java.time.Instant.now());
+
+        historyService.save(doc);
+
+        return answer;
     }
 }

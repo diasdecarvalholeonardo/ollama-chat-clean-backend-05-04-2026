@@ -30,11 +30,11 @@ public interface EmbeddingCacheRepository
     // =========================
     @Query(value = """
     	    SELECT * FROM embedding_cache
-    	    ORDER BY embedding <-> CAST(:embedding AS vector)
+    	    ORDER BY embedding <-> (:embedding)::vector(768)
     	    LIMIT :k
     	""", nativeQuery = true)
     	List<EmbeddingCacheEntry> findTopKNearest(
-    	        @Param("embedding") float[] embedding,
+    			@Param("embedding") String embedding,
     	        @Param("k") int k
     	);
 }

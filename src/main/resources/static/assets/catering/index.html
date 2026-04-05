@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>DocMind AI</title>
+
+    <style>
+        body {
+            font-family: Arial;
+            background: #0f172a;
+            color: white;
+            padding: 40px;
+        }
+
+        h1 {
+            color: #38bdf8;
+        }
+
+        textarea {
+            width: 100%;
+            height: 80px;
+            padding: 10px;
+            border-radius: 8px;
+            border: none;
+        }
+
+        button {
+            margin-top: 10px;
+            padding: 10px 20px;
+            background: #38bdf8;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            background: #475569;
+            cursor: not-allowed;
+        }
+
+        .response {
+            margin-top: 20px;
+            background: #1e293b;
+            padding: 20px;
+            border-radius: 10px;
+        }
+
+        .sources a {
+            color: #38bdf8;
+            text-decoration: none;
+        }
+
+        #status {
+            margin-top: 10px;
+            color: #94a3b8;
+        }
+
+        #docName {
+            margin-top: 10px;
+            color: #22c55e;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+
+<h1>🍽️ MACLIRA Catering AI Assistant</h1>
+<p>IA treinada nos seus documentos</p>
+
+<h3>1. Enviar documento</h3>
+<input type="file" id="fileInput">
+<button onclick="upload()">Upload</button>
+
+<p id="docName"></p>
+<p id="status">Aguardando envio de documento...</p>
+
+<h3>2. Fazer pergunta</h3>
+<textarea id="question" placeholder="Pergunte algo sobre o documento..."></textarea>
+<button id="askBtn" onclick="ask()" disabled>Perguntar</button>
+
+<div id="response" class="response"></div>
+
+<script>
+
+let ready = false;
+
+async function upload() {
+    const fileInput = document.getElementById("fileInput");
+
+    if (!fileInput.files.length) {
+        alert("Selecione um arquivo");
+        return;
+    }
+
+    const file = fileInput.files[0];
+
+    // 📄 mostra nome do documento
+    document.getElementById("docName").innerText = "📄 Documento: " + file.name;
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    setStatus("📄 Enviando arquivo...");
+    disableAsk();
+
+    try {
+        const res = await fetch("/demo/upload", {
+            method: "POST",
+            body: formData
+        });
+
+        const text = await res.text();
+
+        console.log("Upload resposta:", text);
+
+        setStatus("🧠 Processando documento...");
+
+        // 🔥 Simulação (depois podemos trocar por status real)
+        setTimeout(() => {
+            setStatus("✅ Documento pronto!");
+            enableAsk();
+            ready = true;
+        }, 2000);
+
+    } catch (error) {
+        setStatus("❌ Erro no upload");
+        console.error(error);
+    }
+}
+
+async function ask() {
+
+    if (!ready) {
+        alert("Aguarde o processamento do documento.");
+        return;
+    }
+
+    const question = document.getElementById("question").value;
+
+    if (!question.trim()) {
+        alert("Digite uma pergunta.");
+        return;
+    }
+
+    if (!res.ok) {
+        const errText = await res.text();
+        setStatus("❌ " + errText);
+        return;
+    } 
+   
+    setStatus("🤖 Gerando resposta...");
+
+    try {
+        const res = await fetch("/demo/ask", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({question})
+        });
+
+        const data = await res.json();
+
+        let html = `<h3>Resposta:</h3><p>${data.answer}</p>`;
+
+        if (data.sources) {
+            html += "<h4>Fontes:</h4><ul class='sources'>";
+            data.sources.forEach(s => {
+                if (s.url) {
+                    html += `<li><a href="${s.url}" target="_blank">${s.source}</a></li>`;
+                } else {
+                    html += `<li>${s.source}</li>`;
+                }
+            });
+            html += "</ul>";
+        }
+
+        document.getElementById("response").innerHTML = html;
+
+        setStatus("✅ Pronto");
+
+    } catch (error) {
+        setStatus("❌ Erro ao gerar resposta");
+        console.error(error);
+    }
+}
+
+function setStatus(msg) {
+    document.getElementById("status").innerText = msg;
+}
+
+function disableAsk() {
+    document.getElementById("askBtn").disabled = true;
+}
+
+function enableAsk() {
+    document.getElementById("askBtn").disabled = false;
+}
+
+</script>
+
+</body>
+</html>

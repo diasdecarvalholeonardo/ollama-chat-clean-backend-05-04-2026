@@ -2,7 +2,7 @@ package com.leo.ai.ollamachat.rag.ingestion;
 
 import com.leo.ai.ollamachat.domain.document.DocumentChunk;
 import com.leo.ai.ollamachat.embedding.service.OllamaEmbeddingService;
-import com.leo.ai.ollamachat.domain.document.DocumentChunkRepository;
+import com.leo.ai.ollamachat.repository.DocumentChunkRepository;
 import org.springframework.stereotype.Service;
 import java.nio.file.Path;
 import java.util.List;
